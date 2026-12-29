@@ -39,12 +39,12 @@
         <div class="row-between"><strong>Scan product QR</strong>
           <span><button id="switchCameraBtn" class="btn small">Switch to rear camera</button>
           <button id="stopScanBtn" class="btn small danger">Stop</button></span></div>
-        <p class="muted small">Front camera is used by default. Use the switch button for the rear camera if needed. After scanning, the product name and price appear big on screen — check them, then tap “Add to Bill”.</p>
+        <p class="muted small">The camera starts automatically on the Bill screen and scans by itself — just hold the QR label in front of the camera. Front camera is used by default (switch button for rear). After it detects a code, the product name and price appear big on screen — check them, then tap “Add to Bill”. The camera is then ready again automatically for the next item.</p>
         <div id="reader"></div>
         <p class="muted small">Point the camera at the product label. If the camera is not allowed, type the 4-digit code below.</p>
       </div>
 
-      <button id="scanBtn" class="btn primary big full">📷 Scan QR Code</button>
+      <button id="scanBtn" class="btn primary big full">📷 Camera ready — point at QR label to scan</button>
 
       <div class="card">
         <label class="big-search-label">Search product by name
@@ -65,6 +65,9 @@
           <button id="undoBtn" class="btn small">↩ Undo last item</button></div>
         <div id="cartList"><p class="muted">No items yet. Scan a product to start.</p></div>
         <div class="total-row"><span>Total</span><strong id="cartTotal">₹0.00</strong></div>
+        <div class="total-row hidden" id="discountRow"><span>Discount</span><strong id="cartDiscount">-₹0.00</strong></div>
+        <div class="total-row"><span>Payable</span><strong id="cartPayable">₹0.00</strong></div>
+        <p id="discountMsg" class="warn"></p>
       </div>
 
       <div class="card">
@@ -74,14 +77,11 @@
           <button data-pay="upi" class="seg">UPI</button>
           <button data-pay="credit" class="seg">Credit</button>
         </div>
-        <div id="cashPanel">
-          <label>Cash received (₹)
-            <input id="cashReceived" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0">
+        <div id="discountPanel">
+          <label>Discount (₹) — optional, only if you want to give discount
+            <input id="discountAmount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0">
           </label>
-          <div class="change-row">Change to give: <strong id="changeDue">₹0.00</strong></div>
-        </div>
-        <div id="upiPanel" class="hidden">
-          <label class="check-row"><input id="upiConfirmed" type="checkbox"> UPI payment received and confirmed</label>
+          <p class="muted small">Leave blank for no discount. Payable updates immediately: Total − Discount.</p>
         </div>
         <div id="creditPanel" class="hidden">
           <label>Customer name (required for credit)

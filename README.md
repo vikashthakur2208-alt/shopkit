@@ -1,7 +1,7 @@
-# Shopkit Version 1
+# Shopkit Version 1.2
 
 Offline Android app for a small Indian shop: QR billing, cash / UPI / credit
-payments, stock reduction, owner-PIN reports and CSV backup. Everything
+payments (with optional discount), stock reduction, owner-PIN reports and CSV backup. Everything
 stays on the shop phone — no server, no login, no paid APIs, no Drive sync.
 
 ## How the shopkeeper uses it
@@ -12,16 +12,22 @@ stays on the shop phone — no server, no login, no paid APIs, no Drive sync.
    created automatically (nothing to type). Save, then tap **Download
    Label PDF** on the saved screen (or Labels later) → print / share from
    the phone menu → stick the label on the product.
-3. **Cashier bills:** Scan QR — the **front camera** opens by default (tap
-   "Switch to rear camera" in the scanner box if needed). After scanning,
-   the product **name and price appear large on screen**; tap "Add to Bill"
-   only after checking them (or "Scan Again"). Manual code entry and name
-   search add items directly as a fallback. Then change quantity or remove →
-   Undo last item if needed → choose Cash (enter amount received, change is shown), UPI
-   (tick after confirming) or Credit (customer name required) → Save Bill.
-   Stock reduces automatically and the bill number increases.
+3. **Cashier bills:** The **front camera starts automatically** on the Bill
+   screen and scans by itself — hold the QR label in front of it (tap
+   "Switch to rear camera" in the scanner box if needed). After it detects a
+   code, the product **name and price appear large on screen**; tap "Add to Bill"
+   only after checking them (or "Scan Again") — the camera is then ready again
+   automatically for the next item, no tap needed per item. Manual code entry
+   and name search add items directly as a fallback. Then change quantity or
+   remove → Undo last item if needed → optionally type a **Discount (₹)**
+   (leave blank for none; Payable = Total − Discount updates live on screen) →
+   choose Cash, UPI or Credit (customer name required for credit) → Save Bill.
+   No cash-received amount and no UPI confirmation tick are needed. Stock
+   reduces automatically and the bill number increases.
 4. **Receipt:** after saving, share the receipt on WhatsApp.
-5. **Owner end of day:** Reports (PIN) → today/week/month totals, profit,
+5. **Owner end of day:** Reports (PIN) → gross total (before discount),
+   total discount given, net total received, profit after discount (net
+   payable − item costs), Cash/UPI/Credit totals on the net payable amount,
    best sellers, peak hours, low stock, credit balances (WhatsApp reminder
    is ready to send) → Export Sales / Products CSV (PIN) for backup.
    Saved sales can be edited or deleted only with the owner PIN.
@@ -63,6 +69,25 @@ cd android && ./gradlew assembleDebug
 # APK: android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
+## What's new in v1.2 (30 Dec 2026)
+
+- **Simpler payment:** selecting Cash or UPI is enough to Save Bill — the
+  "Cash received / Change to give" fields and the "UPI payment received and
+  confirmed" tick from v1.1 are removed.
+- **Optional Discount (₹):** blank by default, never compulsory. Typing a
+  discount updates Payable live (Total − Discount = Payable); a discount
+  larger than the bill total is rejected with a clear message. Saved sales
+  store gross total, discount and payable.
+- **Reports show the discount impact distinctly:** Gross total (before
+  discount), Total discount given, Net total received, and Profit after
+  discount (net payable − item costs). Cash/UPI/Credit totals and credit
+  customer balances use the net payable after discount. Receipts, the
+  saved-sale view and the CSV export (now with `gross_total`, `discount`
+  and `payable_total` columns) show the same figures.
+- **QR auto-scan:** the front camera starts automatically on the Bill
+  screen and detects labels by itself; after "Add to Bill" (or Cancel /
+  Scan Again) it is ready again immediately for the next item.
+
 ## What's new in v1.1 (30 Dec 2026)
 
 - **Auto QR codes:** saving a new product creates a random unique 4-digit
@@ -78,6 +103,7 @@ cd android && ./gradlew assembleDebug
   tap a result — its name and price show big on screen (same as after a
   scan) — then tap **Add to Bill**. Front-camera QR scan stays primary.
 
+Updating from v1.1: install the v1.2 APK over the old app (same app).
 Updating from v1.0: install the v1.1 APK over the old app (same app).
 If Android refuses because of how the test build was signed, uninstall
 Shopkit first, then install v1.1 — note this clears data saved only in

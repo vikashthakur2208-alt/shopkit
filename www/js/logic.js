@@ -236,6 +236,23 @@
     return { lines: lines, subtotal: subtotal, total: subtotal };
   }
 
+  // Payable amount of a saved sale (v1.2): amount after discount.
+  // Older v1.0/v1.1 sales have no payable field; their total was the
+  // full amount, so fall back to total.
+  function salePayable(sale) {
+    if (!sale) return 0;
+    if (sale.payable != null && isFinite(Number(sale.payable))) return round2(sale.payable);
+    return round2(sale.total || 0);
+  }
+
+  // Gross amount of a saved sale (v1.2): before discount.
+  function saleGross(sale) {
+    if (!sale) return 0;
+    if (sale.grossTotal != null && isFinite(Number(sale.grossTotal))) return round2(sale.grossTotal);
+    if (sale.subtotal != null && isFinite(Number(sale.subtotal))) return round2(sale.subtotal);
+    return round2(salePayable(sale) + (sale.discount || 0));
+  }
+
   function checkout(state, cart, opts) {
     opts = opts || {};
     if (!cart || !cart.length) throw new Error('Cart is empty');
@@ -244,14 +261,17 @@
     var customer = String(opts.customer == null ? '' : opts.customer).trim();
     if (payment === 'credit' && !customer) throw new Error('Customer name required for Credit payment');
     var priced = cartLines(cart, state);
-    var total = priced.total;
-    var cashReceived = 0, changeDue = 0;
-    if (payment === 'cash') {
-      if (opts.cashReceived == null || opts.cashReceived === '') throw new Error('Enter amount received for Cash payment');
-      cashReceived = round2(numOrErr(opts.cashReceived, 'Amount received'));
-      if (cashReceived < total) throw new Error('Amount received is less than total ' + total);
-      changeDue = round2(cashReceived - total);
+    var grossTotal = priced.total;
+    // v1.2: optional Discount (rupees). Blank/0 = no discount, never
+    // compulsory and never blocks saving. Cash and UPI need no extra
+    // received-amount or confirmation step any more.
+    var discount = 0;
+    if (opts.discount != null && opts.discount !== '') {
+      discount = round2(numOrErr(opts.discount, 'Discount'));
+      if (discount < 0) throw new Error('Discount cannot be negative');
     }
+    if (discount > grossTotal) throw new Error('Discount cannot be more than bill total ' + formatINR(grossTotal));
+    var payable = round2(grossTotal - discount);
     var now = opts.now || Date.now();
     var warnings = [];
     var items = priced.lines.map(function (l) {
@@ -259,19 +279,20 @@
       return { code: l.code, name: l.name, price: l.price, costPrice: l.costPrice, qty: l.qty, lineTotal: l.lineTotal };
     });
     items.forEach(function (it) {
-      var p = findProduct(state, it.code);
-      p.stock = p.stock - it.qty;
+      var pr = findProduct(state, it.code);
+      pr.stock = pr.stock - it.qty;
     });
     var sale = {
       billNo: state.nextBill,
       ts: now,
       items: items,
       subtotal: priced.subtotal,
-      total: total,
+      grossTotal: grossTotal,
+      discount: discount,
+      payable: payable,
+      total: payable,
       payment: payment,
-      customer: payment === 'credit' ? customer : customer,
-      cashReceived: cashReceived,
-      changeDue: changeDue
+      customer: customer
     };
     state.nextBill += 1;
     state.sales.push(sale);
@@ -302,27 +323,31 @@
     if (payment === 'credit' && !customer) throw new Error('Customer name required for Credit payment');
     var newItemsInput = patch.items || sale.items.map(function (it) { return { code: it.code, qty: it.qty }; });
     if (!newItemsInput.length) throw new Error('Sale must have at least one item');
-    // Validate all products exist before touching stock.
     var priced = cartLines(newItemsInput.map(function (it) { return { code: String(it.code).trim(), qty: Math.floor(Number(it.qty)) }; }), state);
-    var cashReceived = patch.cashReceived != null && patch.cashReceived !== '' ? round2(numOrErr(patch.cashReceived, 'Amount received')) : sale.cashReceived || 0;
-    var changeDue = 0;
-    if (payment === 'cash') {
-      if (!cashReceived) cashReceived = priced.total;
-      if (cashReceived < priced.total) throw new Error('Amount received is less than total ' + priced.total);
-      changeDue = round2(cashReceived - priced.total);
-    } else { cashReceived = 0; }
-    applyStock(state, sale.items, +1); // restore old
+    // v1.2 optional discount: omitted patch field keeps the saved
+    // discount; blank/0 means no discount.
+    var discount = sale.discount || 0;
+    if ('discount' in patch) {
+      discount = (patch.discount == null || patch.discount === '') ? 0 : round2(numOrErr(patch.discount, 'Discount'));
+      if (discount < 0) throw new Error('Discount cannot be negative');
+    }
+    if (discount > priced.total) throw new Error('Discount cannot be more than bill total ' + formatINR(priced.total));
+    var payable = round2(priced.total - discount);
+    applyStock(state, sale.items, +1);
     var newItems = priced.lines.map(function (l) {
       return { code: l.code, name: l.name, price: l.price, costPrice: l.costPrice, qty: l.qty, lineTotal: l.lineTotal };
     });
-    applyStock(state, newItems, -1); // apply new
+    applyStock(state, newItems, -1);
     sale.items = newItems;
     sale.subtotal = priced.subtotal;
-    sale.total = priced.total;
+    sale.grossTotal = priced.total;
+    sale.discount = discount;
+    sale.payable = payable;
+    sale.total = payable;
     sale.payment = payment;
     sale.customer = customer;
-    sale.cashReceived = cashReceived;
-    sale.changeDue = changeDue;
+    delete sale.cashReceived;
+    delete sale.changeDue;
     return sale;
   }
 
@@ -356,7 +381,7 @@
       if (s.payment !== 'credit') return;
       var name = s.customer || '(no name)';
       if (!by[name]) by[name] = { customer: name, total: 0, bills: 0 };
-      by[name].total = round2(by[name].total + s.total);
+      by[name].total = round2(by[name].total + salePayable(s));
       by[name].bills += 1;
     });
     return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.total - a.total; });
@@ -366,19 +391,30 @@
     var sales = salesInRange(state, range, nowMs);
     var byPayment = { cash: 0, upi: 0, credit: 0 };
     var profit = 0;
+    var discountTotal = 0;
     var profitByItem = {}, qtyByItem = {}, amountByItem = {};
     var peakHours = [];
     for (var h = 0; h < 24; h++) peakHours.push({ hour: h, bills: 0, amount: 0 });
     var totalSales = 0;
+    var grossTotal = 0;
     sales.forEach(function (s) {
-      totalSales = round2(totalSales + s.total);
-      byPayment[s.payment] = round2((byPayment[s.payment] || 0) + s.total);
+      var payable = salePayable(s);
+      var discount = s.discount != null ? round2(s.discount) : 0;
+      discountTotal = round2(discountTotal + discount);
+      grossTotal = round2(grossTotal + saleGross(s));
+      totalSales = round2(totalSales + payable);
+      byPayment[s.payment] = round2((byPayment[s.payment] || 0) + payable);
       var hr = new Date(s.ts).getHours();
       peakHours[hr].bills += 1;
-      peakHours[hr].amount = round2(peakHours[hr].amount + s.total);
+      peakHours[hr].amount = round2(peakHours[hr].amount + payable);
+      var costTotal = 0;
+      s.items.forEach(function (it) { costTotal = round2(costTotal + it.costPrice * it.qty); });
+      // v1.2 profit: amount actually payable minus item costs.
+      profit = round2(profit + round2(payable - costTotal));
       s.items.forEach(function (it) {
-        var itemProfit = round2((it.price - it.costPrice) * it.qty);
-        profit = round2(profit + itemProfit);
+        var grossProfit = round2((it.price - it.costPrice) * it.qty);
+        var share = s.subtotal ? (it.lineTotal / s.subtotal) : (s.items.length ? 1 / s.items.length : 0);
+        var itemProfit = round2(grossProfit - discount * share);
         var key = it.code + '|' + it.name;
         profitByItem[key] = round2((profitByItem[key] || 0) + itemProfit);
         qtyByItem[key] = (qtyByItem[key] || 0) + it.qty;
@@ -395,8 +431,11 @@
       range: range || 'all',
       count: sales.length,
       totalSales: totalSales,
+      grossTotal: grossTotal,
+      netTotal: totalSales,
       byPayment: byPayment,
       profit: profit,
+      discountTotal: discountTotal,
       profitByItem: toList(profitByItem),
       bestByQty: toList(qtyByItem).slice(0, 5),
       bestByAmount: toList(amountByItem).slice(0, 5),
@@ -413,13 +452,13 @@
     return s;
   }
   function salesCsv(sales) {
-    var rows = [['bill_no', 'date', 'time', 'payment', 'customer', 'code', 'item', 'qty', 'price', 'cost_price', 'line_total', 'sale_total', 'cash_received', 'change_due']];
+    var rows = [['bill_no', 'date', 'time', 'payment', 'customer', 'code', 'item', 'qty', 'price', 'cost_price', 'line_total', 'gross_total', 'sale_total', 'discount', 'payable_total']];
     (sales || []).forEach(function (s) {
       var d = new Date(s.ts);
       var date = d.toISOString().slice(0, 10);
       var time = d.toTimeString().slice(0, 8);
       s.items.forEach(function (it) {
-        rows.push([s.billNo, date, time, s.payment, s.customer || '', it.code, it.name, it.qty, it.price, it.costPrice, it.lineTotal, s.total, s.cashReceived || '', s.changeDue || ''].map(csvEscape).join(','));
+        rows.push([s.billNo, date, time, s.payment, s.customer || '', it.code, it.name, it.qty, it.price, it.costPrice, it.lineTotal, saleGross(s), salePayable(s), s.discount || 0, salePayable(s)].map(csvEscape).join(','));
       });
     });
     return rows.join('\n');
@@ -440,11 +479,18 @@
     sale.items.forEach(function (it) {
       lines.push(it.name + ' (' + it.code + ') x' + it.qty + ' = ' + formatINR(it.lineTotal));
     });
-    lines.push('Total: ' + formatINR(sale.total));
+    var discount = sale.discount != null ? round2(sale.discount) : 0;
+    var payable = salePayable(sale);
+    if (discount > 0) {
+      lines.push('Total: ' + formatINR(saleGross(sale)));
+      lines.push('Discount: -' + formatINR(discount));
+      lines.push('Payable: ' + formatINR(payable));
+    } else {
+      lines.push('Total: ' + formatINR(payable));
+    }
     lines.push('Payment: ' + sale.payment.toUpperCase());
-    if (sale.payment === 'cash') lines.push('Received: ' + formatINR(sale.cashReceived) + '  Change: ' + formatINR(sale.changeDue));
     if (sale.payment === 'credit') lines.push('Customer: ' + sale.customer);
-    return lines.join('\n');
+    return lines.join(String.fromCharCode(10));
   }
   function creditReminderText(customer, balance, shopName) {
     return 'Hello ' + customer + ', reminder from ' + (shopName || 'Shopkit') + ': your credit balance is ' + formatINR(balance) + '. Please visit the shop to settle. Thank you.';
@@ -474,6 +520,8 @@
     cartUndoLast: cartUndoLast,
     cartLines: cartLines,
     checkout: checkout,
+    salePayable: salePayable,
+    saleGross: saleGross,
     editSale: editSale,
     deleteSale: deleteSale,
     findSale: findSale,

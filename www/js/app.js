@@ -11,6 +11,8 @@
   var reportRange = 'today';
   var currentView = 'bill';
   var scanner = null;
+  var scannerBlocked = false; // true only after user taps Stop or camera permission fails; auto-start respects it
+  var confirmOpen = false; // a product/PIN modal is open: ignore further camera detections until it closes
   var cameraFacing = 'user'; // FRONT camera by default (Vikash requirement 30 Dec 2026); cashier can switch to rear 'environment'
   var lastSale = null;
   var pendingOwnerAction = null;
@@ -46,8 +48,8 @@
   function money(n) { return L.formatINR(n); }
 
   // ---------- Modal ----------
-  function showModal(html) { $('modalBody').innerHTML = html; $('modal').classList.remove('hidden'); }
-  function closeModal() { $('modal').classList.add('hidden'); $('modalBody').innerHTML = ''; }
+  function showModal(html) { confirmOpen = true; $('modalBody').innerHTML = html; $('modal').classList.remove('hidden'); }
+  function closeModal() { confirmOpen = false; $('modal').classList.add('hidden'); $('modalBody').innerHTML = ''; }
   $('modal').addEventListener('click', function (e) { if (e.target === $('modal')) closeModal(); });
 
   // ---------- Owner PIN ----------
@@ -106,7 +108,8 @@
     document.querySelectorAll('.nav-btn').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-view') === name);
     });
-    if (name === 'bill') { renderCart(); renderCreditList($('creditListBill')); }
+    if (name === 'bill') { renderCart(); renderCreditList($('creditListBill')); maybeAutoStartScanner(); }
+    else { stopScanner(); }
     if (name === 'products') renderProducts();
     if (name === 'labels') renderLabels();
     if (name === 'reports') { updateOwnerUI(); if (ownerUnlocked) renderReports(); }
@@ -146,9 +149,8 @@
           '</div></div>';
       }).join('');
     }
-    $('cartTotal').textContent = money(cartTotal());
     $('undoBtn').disabled = !lastAdded;
-    updateChange();
+    updateBillTotals();
     box.querySelectorAll('button[data-act]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var code = btn.getAttribute('data-code'), act = btn.getAttribute('data-act');
@@ -161,11 +163,33 @@
       });
     });
   }
-  function updateChange() {
-    var received = parseFloat($('cashReceived').value || '0') || 0;
+  // v1.2 live totals: Payable = Total - Discount, updated as the
+  // discount is typed (and whenever the cart changes). Blank/0 discount
+  // leaves payable equal to the total. An over-large discount shows a
+  // clear warning here and is rejected again on Save Bill.
+  function getBillDiscount() {
+    var el = $('discountAmount');
+    if (!el) return 0;
+    var v = parseFloat(el.value || '0');
+    return isFinite(v) ? L.round2(v) : 0;
+  }
+  function updateBillTotals() {
     var total = cartTotal();
-    var change = received > 0 ? Math.max(0, L.round2(received - total)) : 0;
-    $('changeDue').textContent = money(change);
+    var discount = getBillDiscount();
+    var msg = $('discountMsg');
+    var shown = discount;
+    if (discount < 0) {
+      if (msg) msg.textContent = 'Discount cannot be negative';
+      shown = 0;
+    } else if (discount > total && total > 0) {
+      if (msg) msg.textContent = 'Discount cannot be more than bill total ' + money(total);
+    } else if (msg) {
+      msg.textContent = '';
+    }
+    $('cartTotal').textContent = money(total);
+    $('discountRow').classList.toggle('hidden', !(shown > 0));
+    $('cartDiscount').textContent = '-' + money(shown);
+    $('cartPayable').textContent = money(Math.max(0, L.round2(total - shown)));
   }
   function addByCode(rawCode) {
     var code = String(rawCode || '').trim();
@@ -222,15 +246,27 @@
     var facing = cameraFacing; // 'user' = front (default), 'environment' = rear
     scanner.start({ facingMode: facing }, { fps: 10, qrbox: 250 },
       function (decoded) {
+        if (confirmOpen) return; // a name/price confirm is already on screen
         stopScanner();
         showScannedProduct(decoded);
       },
       function () { /* scanning frame errors are normal */ }
     ).catch(function (err) {
       scanner = null;
+      scannerBlocked = true;
       $('scannerBox').classList.add('hidden');
       toast('Camera could not start (' + (err && err.message ? err.message : err) + '). Type the 4-digit code instead.');
     });
+  }
+  // v1.2 auto-scan: coming to the Bill screen starts the front camera
+  // automatically (unless the cashier tapped Stop or permission was
+  // denied). The camera then detects QR codes by itself, with no tap
+  // needed per item.
+  function maybeAutoStartScanner() {
+    if (currentView !== 'bill') return;
+    if (scannerBlocked) return;
+    if (!window.Html5Qrcode) return;
+    startScanner();
   }
   function switchCameraFacing() {
     cameraFacing = cameraFacing === 'user' ? 'environment' : 'user';
@@ -251,7 +287,7 @@
         '<p class="muted">This code is not in products yet. Only the owner (with PIN) can add it.</p>' +
         '<button id="unknownAddBtn" class="btn primary big full">Owner: Add Product ' + esc(code) + '</button>' +
         '<button id="unknownCancelBtn" class="btn full">Cancel</button>');
-      $('unknownCancelBtn').onclick = closeModal;
+      $('unknownCancelBtn').onclick = function () { closeModal(); startScanner(); };
       $('unknownAddBtn').onclick = function () {
         closeModal();
         requireOwner('Add new product', function () { openProductForm(null, code); });
@@ -274,7 +310,7 @@
       '<button id="scanAddBtn" class="btn success big full">Add to Bill</button>' +
       (opts.allowScanAgain ? '<button id="scanAgainBtn" class="btn full">Scan Again</button>' : '') +
       '<button id="scanCancelBtn" class="btn full">Cancel</button>');
-    $('scanCancelBtn').onclick = closeModal;
+    $('scanCancelBtn').onclick = function () { closeModal(); if (opts.allowScanAgain) startScanner(); };
     if (opts.allowScanAgain) $('scanAgainBtn').onclick = function () { closeModal(); startScanner(); };
     $('scanAddBtn').onclick = function () {
       L.cartAdd(cart, product.code);
@@ -287,6 +323,7 @@
       }
       renderCart();
       toast(product.name + ' added to bill');
+      if (opts.allowScanAgain) startScanner();
     };
   }
   // After a NEW product is saved (v1.1): show its auto code big and offer
@@ -538,9 +575,11 @@
     var r = L.reports(state, reportRange, Date.now());
     $('reportSummary').innerHTML =
       '<div class="stat-grid">' +
-      '<div class="stat"><div class="muted small">Total sales</div><div class="v">' + money(r.totalSales) + '</div></div>' +
+      '<div class="stat"><div class="muted small">Gross total (before discount)</div><div class="v">' + money(r.grossTotal) + '</div></div>' +
+      '<div class="stat"><div class="muted small">Total discount given</div><div class="v">-' + money(r.discountTotal) + '</div></div>' +
+      '<div class="stat"><div class="muted small">Net total received</div><div class="v">' + money(r.netTotal != null ? r.netTotal : r.totalSales) + '</div></div>' +
+      '<div class="stat"><div class="muted small">Profit after discount</div><div class="v">' + money(r.profit) + '</div></div>' +
       '<div class="stat"><div class="muted small">Number of bills</div><div class="v">' + r.count + '</div></div>' +
-      '<div class="stat"><div class="muted small">Profit</div><div class="v">' + money(r.profit) + '</div></div>' +
       '<div class="stat"><div class="muted small">Cash total</div><div class="v">' + money(r.byPayment.cash) + '</div></div>' +
       '<div class="stat"><div class="muted small">UPI total</div><div class="v">' + money(r.byPayment.upi) + '</div></div>' +
       '<div class="stat"><div class="muted small">Credit total</div><div class="v">' + money(r.byPayment.credit) + '</div></div>' +
@@ -566,8 +605,8 @@
     var salesDesc = r.sales.slice().sort(function (a, b) { return b.billNo - a.billNo; });
     $('salesList').innerHTML = salesDesc.length ? salesDesc.map(function (s) {
       var d = new Date(s.ts);
-      return '<div class="sale-item"><div class="item-top"><span>Bill #' + s.billNo + ' · ' + money(s.total) + '</span><span class="chip">' + esc(s.payment.toUpperCase()) + '</span></div>' +
-        '<div class="muted small">' + d.toLocaleString('en-IN') + (s.customer ? ' · ' + esc(s.customer) : '') + '</div>' +
+      return '<div class="sale-item"><div class="item-top"><span>Bill #' + s.billNo + ' · ' + money(L.salePayable(s)) + '</span><span class="chip">' + esc(s.payment.toUpperCase()) + '</span></div>' +
+        '<div class="muted small">' + d.toLocaleString('en-IN') + (s.customer ? ' · ' + esc(s.customer) : '') + (s.discount > 0 ? ' · Gross ' + money(L.saleGross(s)) + ' · Discount -' + money(s.discount) + ' · Payable ' + money(L.salePayable(s)) : '') + '</div>' +
         '<div class="small">' + s.items.map(function (it) { return esc(it.name) + ' x' + it.qty; }).join(', ') + '</div>' +
         '<div class="qty-row"><button class="btn small" data-act="edit" data-bill="' + s.billNo + '">Edit Sale</button>' +
         '<button class="btn small danger" data-act="delete" data-bill="' + s.billNo + '">Delete Sale</button></div></div>';
@@ -602,7 +641,7 @@
       ['cash', 'upi', 'credit'].map(function (p) { return '<option value="' + p + '"' + (sale.payment === p ? ' selected' : '') + '>' + p.toUpperCase() + '</option>'; }).join('') +
       '</select></label>' +
       '<label>Customer (for credit)<input id="esCustomer" type="text" value="' + esc(sale.customer || '') + '"></label>' +
-      '<label>Cash received (₹, for cash)<input id="esCash" type="number" inputmode="decimal" step="0.01" value="' + (sale.cashReceived || '') + '"></label>' +
+      '<label>Discount (₹, optional)<input id="esDiscount" type="number" inputmode="decimal" step="0.01" min="0" value="' + (sale.discount || 0) + '"></label>' +
       '<p id="esMsg" class="warn"></p>' +
       '<button id="esSave" class="btn primary big full">Save Edited Sale</button>' +
       '<button id="esCancel" class="btn full">Cancel</button>');
@@ -612,7 +651,7 @@
         var items = sale.items.map(function (it, i) { return { code: it.code, qty: Math.floor(Number($('esQty' + i).value || 0)) }; }).filter(function (x) { return x.qty > 0; });
         L.editSale(state, billNo, {
           items: items, payment: $('esPayment').value,
-          customer: $('esCustomer').value, cashReceived: $('esCash').value
+          customer: $('esCustomer').value, discount: $('esDiscount').value
         });
         save(); closeModal(); renderReports(); renderHeader();
         toast('Bill #' + billNo + ' updated, stock adjusted');
@@ -640,11 +679,12 @@
       $('setupView').classList.add('hidden');
       $('appView').classList.remove('hidden');
       renderHeader(); renderCart(); renderCreditList($('creditListBill'));
+      maybeAutoStartScanner();
       toast('Shopkit ready. Owner: add products, then print labels.');
     });
 
-    $('scanBtn').addEventListener('click', startScanner);
-    $('stopScanBtn').addEventListener('click', stopScanner);
+    $('scanBtn').addEventListener('click', function () { scannerBlocked = false; startScanner(); });
+    $('stopScanBtn').addEventListener('click', function () { scannerBlocked = true; stopScanner(); });
     $('switchCameraBtn').addEventListener('click', switchCameraFacing);
     $('manualAddBtn').addEventListener('click', function () { addByCode($('manualCode').value); $('manualCode').value = ''; });
     $('manualCode').addEventListener('keydown', function (e) { if (e.key === 'Enter') { addByCode($('manualCode').value); $('manualCode').value = ''; } });
@@ -673,27 +713,24 @@
       b.addEventListener('click', function () {
         currentPayment = b.getAttribute('data-pay');
         $('paymentTabs').querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === b); });
-        $('cashPanel').classList.toggle('hidden', currentPayment !== 'cash');
-        $('upiPanel').classList.toggle('hidden', currentPayment !== 'upi');
         $('creditPanel').classList.toggle('hidden', currentPayment !== 'credit');
       });
     });
-    $('cashReceived').addEventListener('input', updateChange);
+    $('discountAmount').addEventListener('input', updateBillTotals);
 
     $('saveBillBtn').addEventListener('click', function () {
       try {
-        if (currentPayment === 'upi' && !$('upiConfirmed').checked) { toast('Tick “UPI payment received” after confirming payment'); return; }
         var result = L.checkout(state, cart, {
           payment: currentPayment,
           customer: $('customerName').value,
-          cashReceived: $('cashReceived').value === '' ? undefined : $('cashReceived').value,
+          discount: $('discountAmount').value,
           now: Date.now()
         });
         lastSale = result.sale;
         cart = []; lastAdded = null;
-        $('cashReceived').value = ''; $('customerName').value = ''; $('upiConfirmed').checked = false;
+        $('discountAmount').value = ''; $('customerName').value = '';
         save();
-        $('lastSaleTitle').textContent = 'Bill #' + lastSale.billNo + ' saved · ' + money(lastSale.total);
+        $('lastSaleTitle').textContent = 'Bill #' + lastSale.billNo + ' saved · Payable ' + money(L.salePayable(lastSale)) + (lastSale.discount > 0 ? ' (Total ' + money(L.saleGross(lastSale)) + ' − Discount ' + money(lastSale.discount) + ')' : '');
         $('lastSaleText').textContent = L.receiptText(lastSale, state.settings.shopName);
         $('lastSalePanel').classList.remove('hidden');
         renderCart(); renderHeader(); renderCreditList($('creditListBill'));
@@ -786,5 +823,6 @@
     $('setupView').classList.add('hidden');
     $('appView').classList.remove('hidden');
     renderHeader(); renderCart(); renderCreditList($('creditListBill'));
+    maybeAutoStartScanner();
   });
 })();

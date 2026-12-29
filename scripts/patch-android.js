@@ -1,6 +1,6 @@
 // Adds CAMERA permission to the generated Android project so the WebView
 // can be asked for camera access by the QR scanner. Also sets the app
-// version (v1.1) so Android treats the new APK as an update. Idempotent.
+// version (v1.2) so Android treats the new APK as an update. Idempotent.
 const fs = require('fs');
 const path = require('path');
 const manifest = path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'AndroidManifest.xml');
@@ -22,20 +22,20 @@ if (!xml.includes('android.permission.CAMERA')) {
 } else {
   console.log('CAMERA permission already present.');
 }
-// App version for updates: versionCode 2 / versionName 1.1.0
+// App version for updates: versionCode 3 / versionName 1.2.0
 const gradlePath = path.join(__dirname, '..', 'android', 'app', 'build.gradle');
 if (fs.existsSync(gradlePath)) {
   let g = fs.readFileSync(gradlePath, 'utf8');
   const before = g;
   g = g.replace(/versionCode\s+\d+/, function (m) {
     const cur = parseInt(m.replace(/\D/g, ''), 10) || 0;
-    return 'versionCode ' + Math.max(cur, 2);
+    return 'versionCode ' + Math.max(cur, 3);
   });
-  g = g.replace(/versionName\s+"[^"]*"/, 'versionName "1.1.0"');
+  g = g.replace(/versionName\s+"[^"]*"/, 'versionName "1.2.0"');
   if (g !== before) {
     fs.writeFileSync(gradlePath, g);
-    console.log('Set versionCode>=2 and versionName 1.1.0 in build.gradle');
+    console.log('Set versionCode>=3 and versionName 1.2.0 in build.gradle');
   } else {
-    console.log('App version already 1.1.0');
+    console.log('App version already 1.2.0');
   }
 }
