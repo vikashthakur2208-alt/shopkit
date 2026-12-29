@@ -16,6 +16,8 @@
   var cameraFacing = 'user'; // FRONT camera by default (Vikash requirement 30 Dec 2026); cashier can switch to rear 'environment'
   var lastSale = null;
   var pendingOwnerAction = null;
+  var lastScanCode = null; // v1.3 QR debounce: last accepted code + time, so one label adds once
+  var lastScanAt = 0;
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -213,14 +215,16 @@
     lastAdded = code;
     $('lastSalePanel').classList.add('hidden');
     renderCart();
-    toast(product.name + ' added');
+    toast('Added: ' + product.name + ' ' + money(product.price));
   }
 
   // Scanner (html5-qrcode vendored; works offline once libraries are bundled)
   // Vikash requirement: FRONT camera by default, switchable to rear camera.
-  // After a successful scan the product name + price are shown LARGE on
-  // screen first; the item goes into the bill only after the cashier taps
-  // "Add to Bill".
+  // v1.3 (real-phone test): a known QR adds DIRECTLY to the bill the moment
+  // it is detected — no pop-up, no tap. A small non-blocking toast confirms
+  // what was added and the scanner stays ready for the next item. The same
+  // code re-detected within the debounce window is ignored, so one label
+  // held in front of the camera cannot add again and again.
   function updateCameraBtn() {
     var b = $('switchCameraBtn');
     if (b) b.textContent = cameraFacing === 'user' ? 'Switch to rear camera' : 'Switch to front camera';
@@ -246,9 +250,8 @@
     var facing = cameraFacing; // 'user' = front (default), 'environment' = rear
     scanner.start({ facingMode: facing }, { fps: 10, qrbox: 250 },
       function (decoded) {
-        if (confirmOpen) return; // a name/price confirm is already on screen
-        stopScanner();
-        showScannedProduct(decoded);
+        if (confirmOpen) return; // an unknown-code/PIN modal is open: detections wait
+        handleScan(decoded); // known product: added straight to the bill, scanner keeps running
       },
       function () { /* scanning frame errors are normal */ }
     ).catch(function (err) {
@@ -276,55 +279,40 @@
     if (wasOpen) startScanner();
     toast(cameraFacing === 'user' ? 'Front camera selected' : 'Rear camera selected');
   }
-  function showScannedProduct(rawCode) {
+  function addProductDirect(product, opts) {
+    opts = opts || {};
+    L.cartAdd(cart, product.code);
+    lastAdded = product.code;
+    $('lastSalePanel').classList.add('hidden');
+    if (opts.clearSearch) {
+      var si = $('productSearch'); if (si) si.value = '';
+      var sb = $('searchResults'); if (sb) sb.innerHTML = '';
+    }
+    renderCart();
+    toast('Added: ' + product.name + ' ' + money(product.price));
+  }
+  function handleScan(rawCode) {
     var code = String(rawCode || '').trim();
     var m = code.match(/\d{4}/);
     if (m && code.length > 4) code = m[0];
     if (!L.isValidCode(code)) { toast('Scanned code is not a 4-digit Shopkit code: ' + rawCode); return; }
+    var now = Date.now();
+    if (!L.shouldAcceptScan(lastScanCode, lastScanAt, code, now)) return; // same label still in frame: ignore repeats
+    lastScanCode = code; lastScanAt = now;
     var product = L.findProduct(state, code);
     if (!product) {
       showModal('<h2>Unknown QR code ' + esc(code) + '</h2>' +
         '<p class="muted">This code is not in products yet. Only the owner (with PIN) can add it.</p>' +
         '<button id="unknownAddBtn" class="btn primary big full">Owner: Add Product ' + esc(code) + '</button>' +
         '<button id="unknownCancelBtn" class="btn full">Cancel</button>');
-      $('unknownCancelBtn').onclick = function () { closeModal(); startScanner(); };
+      $('unknownCancelBtn').onclick = closeModal;
       $('unknownAddBtn').onclick = function () {
         closeModal();
         requireOwner('Add new product', function () { openProductForm(null, code); });
       };
       return;
     }
-    showProductConfirm(product, { allowScanAgain: true });
-  }
-  // LARGE confirmation (Vikash requirement): product name + price must be
-  // clearly visible BEFORE anything joins the bill. Used after a QR scan
-  // and after tapping a name-search result on the Bill screen (v1.1).
-  function showProductConfirm(product, opts) {
-    opts = opts || {};
-    showModal('<div class="scanned-card">' +
-      '<div class="muted scanned-label">' + esc(opts.fromSearch ? 'Product found — check the price' : 'Scanned product') + '</div>' +
-      '<div class="scanned-name">' + esc(product.name) + '</div>' +
-      '<div class="scanned-price">' + money(product.price) + '</div>' +
-      '<div class="muted">Code <span class="chip">' + esc(product.code) + '</span> · Stock ' + product.stock + '</div>' +
-      '</div>' +
-      '<button id="scanAddBtn" class="btn success big full">Add to Bill</button>' +
-      (opts.allowScanAgain ? '<button id="scanAgainBtn" class="btn full">Scan Again</button>' : '') +
-      '<button id="scanCancelBtn" class="btn full">Cancel</button>');
-    $('scanCancelBtn').onclick = function () { closeModal(); if (opts.allowScanAgain) startScanner(); };
-    if (opts.allowScanAgain) $('scanAgainBtn').onclick = function () { closeModal(); startScanner(); };
-    $('scanAddBtn').onclick = function () {
-      L.cartAdd(cart, product.code);
-      lastAdded = product.code;
-      $('lastSalePanel').classList.add('hidden');
-      closeModal();
-      if (opts.clearSearch) {
-        var si = $('productSearch'); if (si) si.value = '';
-        var sb = $('searchResults'); if (sb) sb.innerHTML = '';
-      }
-      renderCart();
-      toast(product.name + ' added to bill');
-      if (opts.allowScanAgain) startScanner();
-    };
+    addProductDirect(product); // straight into the bill list; scanner keeps running for the next item
   }
   // After a NEW product is saved (v1.1): show its auto code big and offer
   // the label download right away, so the label is never missed.
@@ -335,7 +323,7 @@
       '<div class="auto-code">' + esc(product.code) + '</div>' +
       '<div class="muted">' + money(product.price) + ' · Stock ' + product.stock + '</div>' +
       '</div>' +
-      '<p class="muted small">Scanning this label later will show the name and price big on screen before adding to a bill.</p>' +
+      '<p class="muted small">Scanning this label later adds it straight to the bill automatically — no pop-up screen, no tap needed.</p>' +
       '<button id="savedLabelBtn" class="btn primary big full">Download Label PDF</button>' +
       '<button id="savedDoneBtn" class="btn full">Done</button>');
     $('savedDoneBtn').onclick = closeModal;
@@ -488,11 +476,9 @@
   }
 
   // ---------- Share helpers ----------
-  // v1.1 download fix: inside the Android WebView a plain <a download>
-  // often does nothing (this was the "label will not download" issue).
-  // On the phone we write the file with Capacitor Filesystem, then open
-  // the phone's Save/Share sheet (Save to Downloads, WhatsApp, Print...).
-  // In a desktop browser we fall back to share / anchor download.
+  // Inside the Android WebView a plain <a download> does nothing, so the
+  // phone path never uses it: Capacitor Filesystem writes the file, then
+  // the native Share sheet (Save/Print/WhatsApp) opens with it.
   function blobToBase64(blob) {
     return new Promise(function (resolve, reject) {
       var r = new FileReader();
@@ -505,42 +491,42 @@
       r.readAsDataURL(blob);
     });
   }
-  function saveFileNative(filename, blob) {
+  // v1.3 label fix: the old code wrote to the public
+  // Documents directory, which Android 13+ scoped storage rejects for this app —
+  // that is the real-phone "FILE_NOTCREATED" failure. Now the file is
+  // written to the app-private CACHE directory (always writable, no
+  // storage permission), then the native Share sheet opens with that file
+  // so it can be saved to the phone, printed, or sent from the phone menu.
+  // Success is claimed only after the write (and share) actually happened;
+  // the old anchor-download fallback is kept only for a desktop browser.
+  function shareOrDownload(filename, blob, type) {
     var Cap = window.Capacitor || null;
     var FS = window.CapacitorFilesystem || (Cap && Cap.Plugins && Cap.Plugins.Filesystem) || null;
     var sharePlugin = window.CapacitorShare || (Cap && Cap.Plugins && Cap.Plugins.Share) || null;
-    var dir = (window.CapacitorDirectory && window.CapacitorDirectory.DOCUMENTS) || 'DOCUMENTS';
+    var cacheDir = (window.CapacitorDirectory && window.CapacitorDirectory.CACHE) || 'CACHE';
     var isNative = !!(Cap && typeof Cap.isNativePlatform === 'function' && Cap.isNativePlatform());
-    if (!isNative || !FS) return Promise.resolve(false);
-    return blobToBase64(blob).then(function (b64) {
-      return FS.writeFile({ path: filename, data: b64, directory: dir });
-    }).then(function (written) {
-      var uri = written && written.uri;
-      if (sharePlugin && uri) {
-        return sharePlugin.share({ title: filename, url: uri, dialogTitle: 'Save or share file' }).then(function () {
-          toast(filename + ' — use Save/Share in the phone menu');
-        }).catch(function () {
-          toast(filename + ' saved in the app files. Tap Download again if you still need it.');
-        });
-      }
-      toast('File saved: ' + filename);
-      return null;
-    }).then(function () { return true; });
-  }
-  function shareOrDownload(filename, blob, type) {
-    saveFileNative(filename, blob).then(function (done) {
-      if (done) return;
-      var file = null;
-      try { file = new File([blob], filename, { type: type }); } catch (e) {}
-      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-        navigator.share({ files: [file], title: filename }).catch(function () { downloadBlob(filename, blob); });
-        return;
-      }
-      downloadBlob(filename, blob);
-    }).catch(function (e) {
-      toast('Phone save failed: ' + (e && e.message ? e.message : e) + ' — trying download');
-      downloadBlob(filename, blob);
-    });
+    if (isNative && FS) {
+      blobToBase64(blob).then(function (b64) {
+        return L.saveFileWithPlugins(filename, b64, { filesystem: FS, share: sharePlugin, cacheDirectory: cacheDir });
+      }).then(function (result) {
+        if (result.method === 'cache-share') {
+          toast(filename + ' ready — choose Save, Print or WhatsApp in the phone menu');
+        } else {
+          toast(filename + ' created, but the share menu did not finish (' + (result.shareError || 'cancelled') + '). Tap Download Label PDF again to open the menu.');
+        }
+      }).catch(function (e) {
+        toast('Label could not be saved on this phone: ' + (e && e.message ? e.message : e) + '. Tap Download Label PDF again.');
+      });
+      return;
+    }
+    // Desktop browser only (never reached inside the Android app):
+    var file = null;
+    try { file = new File([blob], filename, { type: type }); } catch (e) {}
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: filename }).catch(function () { downloadBlob(filename, blob); });
+      return;
+    }
+    downloadBlob(filename, blob);
   }
   function downloadBlob(filename, blob) {
     var url = URL.createObjectURL(blob);
@@ -704,7 +690,7 @@
       box.querySelectorAll('button[data-code]').forEach(function (b) {
         b.addEventListener('click', function () {
           var prod = L.findProduct(state, b.getAttribute('data-code'));
-          if (prod) showProductConfirm(prod, { fromSearch: true, clearSearch: true });
+          if (prod) addProductDirect(prod, { clearSearch: true });
         });
       });
     });

@@ -496,6 +496,66 @@
     return 'Hello ' + customer + ', reminder from ' + (shopName || 'Shopkit') + ': your credit balance is ' + formatINR(balance) + '. Please visit the shop to settle. Thank you.';
   }
 
+  // ---- v1.3: QR direct-add debounce guard ----
+  // The same QR label held in front of the camera fires detections many
+  // times per second. A known code must add ONCE, then stay ignored for
+  // SCAN_DEBOUNCE_MS so one label cannot add repeatedly. A different code
+  // is always accepted; the same code is accepted again after the window.
+  var SCAN_DEBOUNCE_MS = 2000;
+  function shouldAcceptScan(lastCode, lastTimeMs, code, nowMs, windowMs) {
+    var win = (windowMs != null ? windowMs : SCAN_DEBOUNCE_MS);
+    if (!code) return false;
+    if (lastCode !== code) return true;
+    return (nowMs || Date.now()) - (lastTimeMs || 0) >= win;
+  }
+
+  // ---- v1.3: reliable label/CSV save on Android 15 ----
+  // Root cause of "Phone save failed: FILE_NOTCREATED": v1.1/v1.2 wrote to
+  // Directory.DOCUMENTS (public Documents). On Android 13+ scoped storage
+  // that write is rejected for a normal app, so the file was never created.
+  // Fix: write to Directory.CACHE (app-private cache, always writable with
+  // no storage permission), resolve a sharable URI via getUri (FileProvider
+  // content URI), then open the native Share sheet with that file so the
+  // owner can Save to phone / Print / send on WhatsApp from the phone menu.
+  // Documents/MediaStore is never touched, so its rejection cannot block
+  // this path. deps: { filesystem, share, cacheDirectory }
+  // Resolves: { ok:true, method:'cache-share', uri } when the share sheet
+  // completed; { ok:true, method:'cache-written', uri, shareError } when the
+  // file was written but the share sheet was dismissed/failed (caller must
+  // say so honestly instead of claiming a save). Rejects only when the
+  // cache write itself fails or no plugin is available.
+  function saveFileWithPlugins(filename, dataBase64, deps) {
+    deps = deps || {};
+    var fs = deps.filesystem;
+    var share = deps.share || null;
+    var cacheDir = deps.cacheDirectory || 'CACHE';
+    if (!fs || typeof fs.writeFile !== 'function') {
+      return Promise.reject(new Error('Phone file saver is not available in this build'));
+    }
+    return Promise.resolve(fs.writeFile({ path: filename, data: dataBase64, directory: cacheDir })).then(function (written) {
+      var uri = (written && written.uri) || null;
+      var uriPromise = Promise.resolve(uri);
+      if (typeof fs.getUri === 'function') {
+        uriPromise = Promise.resolve(fs.getUri({ directory: cacheDir, path: filename }))
+          .then(function (r) { return (r && r.uri) || uri; })
+          .catch(function () { return uri; });
+      }
+      return uriPromise.then(function (finalUri) {
+        uri = finalUri;
+        if (!share || typeof share.share !== 'function') {
+          return { ok: true, method: 'cache-written', uri: uri, shareError: 'share unavailable' };
+        }
+        var shareOpts = { title: filename, dialogTitle: 'Save or share file' };
+        if (uri) { shareOpts.files = [uri]; shareOpts.url = uri; }
+        return Promise.resolve(share.share(shareOpts)).then(function () {
+          return { ok: true, method: 'cache-share', uri: uri };
+        }).catch(function (e) {
+          return { ok: true, method: 'cache-written', uri: uri, shareError: (e && e.message) || String(e) };
+        });
+      });
+    });
+  }
+
   return {
     MAX_PIN_ATTEMPTS: MAX_PIN_ATTEMPTS,
     LOCK_MINUTES: LOCK_MINUTES,
@@ -532,6 +592,9 @@
     productsCsv: productsCsv,
     formatINR: formatINR,
     receiptText: receiptText,
-    creditReminderText: creditReminderText
+    creditReminderText: creditReminderText,
+    SCAN_DEBOUNCE_MS: SCAN_DEBOUNCE_MS,
+    shouldAcceptScan: shouldAcceptScan,
+    saveFileWithPlugins: saveFileWithPlugins
   };
 });

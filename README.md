@@ -1,4 +1,4 @@
-# Shopkit Version 1.2
+# Shopkit Version 1.3
 
 Offline Android app for a small Indian shop: QR billing, cash / UPI / credit
 payments (with optional discount), stock reduction, owner-PIN reports and CSV backup. Everything
@@ -10,15 +10,18 @@ stays on the shop phone — no server, no login, no paid APIs, no Drive sync.
 2. **Owner adds products:** Products → + Add Product → name, price, cost
    price, stock, optional minimum stock. A unique 4-digit QR code is
    created automatically (nothing to type). Save, then tap **Download
-   Label PDF** on the saved screen (or Labels later) → print / share from
-   the phone menu → stick the label on the product.
+   Label PDF** on the saved screen (or Labels later) → the phone's share menu
+   opens with the PDF → Save to phone, Print or WhatsApp → stick the label on
+   the product. (v1.3 writes the file to the app's own cache folder first —
+   the method the earlier version used is rejected by Android 13+.)
 3. **Cashier bills:** The **front camera starts automatically** on the Bill
    screen and scans by itself — hold the QR label in front of it (tap
    "Switch to rear camera" in the scanner box if needed). After it detects a
-   code, the product **name and price appear large on screen**; tap "Add to Bill"
-   only after checking them (or "Scan Again") — the camera is then ready again
-   automatically for the next item, no tap needed per item. Manual code entry
-   and name search add items directly as a fallback. Then change quantity or
+   code, the product is **added straight to the bill automatically** — no
+   pop-up screen, no tap needed — with a small "Added: name price" confirmation,
+   and the camera stays ready for the next item. The same label held in front
+   of the camera adds only once (about 2 seconds). Manual code entry and name
+   search also add items straight to the bill. Then change quantity or
    remove → Undo last item if needed → optionally type a **Discount (₹)**
    (leave blank for none; Payable = Total − Discount updates live on screen) →
    choose Cash, UPI or Credit (customer name required for credit) → Save Bill.

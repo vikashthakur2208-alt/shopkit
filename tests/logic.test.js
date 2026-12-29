@@ -316,9 +316,103 @@ test('v1.2 UI: no UPI tick or cash-received elements, discount field + live paya
   assert.ok(app.includes('updateBillTotals'));
   assert.ok(app.includes('maybeAutoStartScanner'));
   assert.ok(app.includes("cameraFacing = 'user'"));
-  assert.ok(app.includes('if (opts.allowScanAgain) startScanner();'));
+  assert.ok(app.includes('addProductDirect')); // v1.3: scan/search adds directly, no confirmation pop-up
   assert.ok(app.includes('Gross total (before discount)'));
   assert.ok(app.includes('Total discount given'));
   assert.ok(app.includes('Net total received'));
   assert.ok(app.includes('Profit after discount'));
+});
+
+// ---- v1.3 real-phone fixes: label save (FILE_NOTCREATED) + QR direct add ----
+
+test('v1.3 label save: mocked Documents write rejects FILE_NOTCREATED, Cache+Share succeeds', async () => {
+  const calls = [];
+  const filesystem = {
+    writeFile: async (opts) => {
+      calls.push(['writeFile', opts.directory, opts.path]);
+      if (opts.directory === 'DOCUMENTS') {
+        const e = new Error('FILE_NOTCREATED'); e.code = 'FILE_NOTCREATED'; throw e;
+      }
+      return { uri: 'file:///data/user/0/com.shopkit.app/cache/' + opts.path };
+    },
+    getUri: async (opts) => {
+      calls.push(['getUri', opts.directory, opts.path]);
+      return { uri: 'content://com.shopkit.app.fileprovider/cache/' + opts.path };
+    }
+  };
+  let shared = null;
+  const share = { share: async (opts) => { shared = opts; } };
+  const result = await L.saveFileWithPlugins('shopkit-label-3198-rice.pdf', 'JVBERi0xLjQ=', { filesystem, share, cacheDirectory: 'CACHE' });
+  assert.equal(result.ok, true);
+  assert.equal(result.method, 'cache-share');
+  assert.equal(result.uri, 'content://com.shopkit.app.fileprovider/cache/shopkit-label-3198-rice.pdf');
+  // Cache was used; a Documents failure can never block this path.
+  assert.ok(calls.some(c => c[0] === 'writeFile' && c[1] === 'CACHE'));
+  assert.ok(shared.files.includes(result.uri));
+  assert.equal(shared.title, 'shopkit-label-3198-rice.pdf');
+});
+
+test('v1.3 label save: share sheet dismissed reports cache-written honestly, not a claimed save', async () => {
+  const filesystem = {
+    writeFile: async (opts) => ({ uri: 'file:///cache/' + opts.path }),
+    getUri: async (opts) => ({ uri: 'content://provider/cache/' + opts.path })
+  };
+  const share = { share: async () => { throw new Error('Share cancelled'); } };
+  const result = await L.saveFileWithPlugins('shopkit-labels.pdf', 'JVBERi0xLjQ=', { filesystem, share, cacheDirectory: 'CACHE' });
+  assert.equal(result.ok, true);
+  assert.equal(result.method, 'cache-written');
+  assert.equal(result.uri, 'content://provider/cache/shopkit-labels.pdf');
+  assert.ok(result.shareError.includes('cancelled'));
+});
+
+test('v1.3 label/CSV save: cache write failure rejects (no fake success)', async () => {
+  const filesystem = { writeFile: async () => { const e = new Error('FILE_NOTCREATED'); throw e; } };
+  const share = { share: async () => {} };
+  await assert.rejects(
+    L.saveFileWithPlugins('shopkit-products.csv', 'YSxj', { filesystem, share, cacheDirectory: 'CACHE' }),
+    /FILE_NOTCREATED/);
+  await assert.rejects(L.saveFileWithPlugins('x.pdf', 'AA==', {}), /not available/);
+});
+
+test('v1.3 QR debounce: same code inside window ignored, different code and later same code accepted', () => {
+  assert.equal(L.SCAN_DEBOUNCE_MS, 2000);
+  const t0 = 100000;
+  assert.equal(L.shouldAcceptScan(null, 0, '3198', t0), true);
+  assert.equal(L.shouldAcceptScan('3198', t0, '3198', t0 + 500), false); // still in frame
+  assert.equal(L.shouldAcceptScan('3198', t0, '3198', t0 + 1999), false);
+  assert.equal(L.shouldAcceptScan('3198', t0, '6646', t0 + 500), true); // next product
+  assert.equal(L.shouldAcceptScan('3198', t0, '3198', t0 + 2000), true); // intentional rescan
+  assert.equal(L.shouldAcceptScan('3198', t0, '', t0 + 10), false);
+});
+
+test('v1.3 direct add: scanned/search product goes straight to bill at its price, qty increments', () => {
+  const s = hundredState(); // Rice 8014 Rs90, Soap 9595 Rs10
+  const cart = [];
+  L.cartAdd(cart, '8014'); // what a scan detect / search tap now does directly (no confirmation)
+  L.cartAdd(cart, '8014');
+  const priced = L.cartLines(cart, s);
+  assert.equal(priced.lines[0].name, 'Rice');
+  assert.equal(priced.lines[0].qty, 2);
+  assert.equal(priced.total, 180);
+});
+
+test('v1.3 UI: no scan confirmation pop-up, scanner keeps running, Cache+Share helper wired, no public-Documents write', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'www', 'index.html'), 'utf8');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'www', 'js', 'app.js'), 'utf8');
+  assert.ok(!app.includes('showProductConfirm'));
+  assert.ok(!app.includes('scanAddBtn'));
+  assert.ok(!app.includes('showScannedProduct'));
+  assert.ok(!app.includes('DOCUMENTS'));
+  assert.ok(app.includes('addProductDirect'));
+  assert.ok(app.includes('handleScan'));
+  assert.ok(app.includes('shouldAcceptScan'));
+  assert.ok(app.includes('saveFileWithPlugins'));
+  assert.ok(app.includes("CapacitorDirectory.CACHE"));
+  assert.ok(app.includes('cache-share'));
+  assert.ok(app.includes("toast('Added: '"));
+  assert.ok(html.includes('added straight to the bill automatically'));
+  assert.ok(html.includes('no pop-up screen'));
+  assert.ok(!html.includes('then tap “Add to Bill”'));
 });

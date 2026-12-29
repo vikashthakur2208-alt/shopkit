@@ -1,8 +1,8 @@
 {
   "name": "shopkit",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
-  "description": "Shopkit Version 1.2 - offline Android QR billing app for a small Indian shop (Capacitor web app). Auto 4-digit codes, name-search billing, phone label save/share, simple Cash/UPI/Credit payment with optional discount.",
+  "description": "Shopkit Version 1.3 - offline Android QR billing app for a small Indian shop (Capacitor web app). Auto 4-digit codes, name-search billing, phone label save/share, simple Cash/UPI/Credit payment with optional discount, direct-add QR scanning, reliable label save/share via app cache.",
   "scripts": {
     "build": "node scripts/build.js",
     "test": "node --test tests/logic.test.js"
