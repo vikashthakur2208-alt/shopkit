@@ -99,6 +99,36 @@
     return null;
   }
 
+  // Auto 4-digit code for a NEW product: random, exactly 4 digits, never a
+  // code already used. The shopkeeper never types or generates it (v1.1).
+  function generateUniqueCode(state, randomInt) {
+    var used = {};
+    (state.products || []).forEach(function (pr) { used[pr.code] = true; });
+    var rand = typeof randomInt === 'function' ? randomInt : function () { return Math.floor(Math.random() * 10000); };
+    for (var i = 0; i < 1000; i++) {
+      var n = Number(rand());
+      if (!isFinite(n)) continue;
+      var c = String(Math.floor(Math.abs(n)) % 10000).padStart(4, '0');
+      if (!used[c]) return c;
+    }
+    for (var j = 0; j < 10000; j++) {
+      var cc = String(j).padStart(4, '0');
+      if (!used[cc]) return cc;
+    }
+    throw new Error('No 4-digit codes left for a new product');
+  }
+
+  // Billing name search (v1.1): case-insensitive match on name, or on code
+  // if the cashier typed digits. Empty query returns no hits.
+  function searchProducts(state, query, limit) {
+    var q = String(query == null ? '' : query).trim().toLowerCase();
+    if (!q) return [];
+    var max = (limit == null || !isFinite(Number(limit)) || Number(limit) < 1) ? 8 : Math.floor(Number(limit));
+    return (state.products || []).filter(function (pr) {
+      return pr.name.toLowerCase().indexOf(q) >= 0 || pr.code.indexOf(q) >= 0;
+    }).slice(0, max);
+  }
+
   function numOrErr(v, label) {
     var n = Number(v);
     if (!isFinite(n)) throw new Error(label + ' must be a number');
@@ -108,6 +138,7 @@
   function addProduct(state, p) {
     if (!p) throw new Error('Product details required');
     var code = String(p.code == null ? '' : p.code).trim();
+    if (!code) code = generateUniqueCode(state); // v1.1: auto random unique code, no manual entry
     if (!isValidCode(code)) throw new Error('QR code must be exactly 4 digits');
     if (findProduct(state, code)) throw new Error('QR code ' + code + ' already exists');
     var name = String(p.name == null ? '' : p.name).trim();
@@ -431,6 +462,8 @@
     verifyPin: verifyPin,
     changePin: changePin,
     findProduct: findProduct,
+    generateUniqueCode: generateUniqueCode,
+    searchProducts: searchProducts,
     addProduct: addProduct,
     updateProduct: updateProduct,
     deleteProduct: deleteProduct,

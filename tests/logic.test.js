@@ -132,3 +132,62 @@ test('receipt and credit reminder text', () => {
   assert.ok(L.receiptText(sale, 'MyShop').includes('Bill #1'));
   assert.ok(L.creditReminderText('Asha', 120, 'MyShop').includes('₹120.00'));
 });
+
+test('v1.1 auto code: no code supplied gets a unique 4-digit code (Rice screenshot case)', () => {
+  const s = L.newState('1234', NOW);
+  const rice = L.addProduct(s, { name: 'Rice', price: 95, costPrice: 90, stock: 20, minStock: 2 });
+  assert.match(rice.code, /^\d{4}$/);
+  const sugar = L.addProduct(s, { name: 'Sugar', price: 45, costPrice: 38, stock: 5 });
+  assert.match(sugar.code, /^\d{4}$/);
+  assert.notEqual(rice.code, sugar.code);
+  assert.equal(L.findProduct(s, rice.code).name, 'Rice');
+});
+
+test('v1.1 generateUniqueCode retries on collision and pads to 4 digits', () => {
+  const s = freshState(); // has 0001, 0002
+  const seq = [1, 1, 2, 7];
+  let i = 0;
+  const code = L.generateUniqueCode(s, () => seq[i++]);
+  assert.equal(code, '0007');
+  assert.equal(L.generateUniqueCode(L.newState('1234', NOW), () => 42), '0042');
+});
+
+test('v1.1 many auto codes stay unique', () => {
+  const s = L.newState('1234', NOW);
+  const seen = new Set();
+  for (let i = 0; i < 60; i++) {
+    const p = L.addProduct(s, { name: 'Item ' + i, price: 10, stock: 1 });
+    assert.match(p.code, /^\d{4}$/);
+    assert.ok(!seen.has(p.code), 'duplicate code ' + p.code);
+    seen.add(p.code);
+  }
+  assert.equal(seen.size, 60);
+});
+
+test('v1.1 explicit codes still validated (bad code and duplicate rejected)', () => {
+  const s = freshState();
+  assert.throws(() => L.addProduct(s, { code: '12', name: 'X', price: 1 }), /4 digits/);
+  assert.throws(() => L.addProduct(s, { code: '0001', name: 'Dup', price: 1 }), /already exists/);
+});
+
+test('v1.1 searchProducts by name (case-insensitive) and by code', () => {
+  const s = freshState();
+  assert.deepEqual(L.searchProducts(s, '').length, 0);
+  assert.equal(L.searchProducts(s, 'tea')[0].code, '0001');
+  assert.equal(L.searchProducts(s, 'SUGAR')[0].code, '0002');
+  assert.equal(L.searchProducts(s, '0002')[0].name, 'Sugar 1kg');
+  assert.equal(L.searchProducts(s, 'no-such-item').length, 0);
+  assert.equal(L.searchProducts(s, 'a', 1).length, 1);
+});
+
+test('v1.1 name-search result adds the correct product and price to the bill', () => {
+  const s = freshState();
+  const hits = L.searchProducts(s, 'sugar');
+  assert.equal(hits.length, 1);
+  const cart = [];
+  L.cartAdd(cart, hits[0].code); // what the search tap does, after the big-price confirm
+  const priced = L.cartLines(cart, s);
+  assert.equal(priced.lines[0].name, 'Sugar 1kg');
+  assert.equal(priced.lines[0].price, 45);
+  assert.equal(priced.total, 45);
+});

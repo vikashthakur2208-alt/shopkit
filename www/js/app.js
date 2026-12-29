@@ -258,26 +258,51 @@
       };
       return;
     }
-    // LARGE confirmation: name + price must be clearly visible BEFORE adding.
+    showProductConfirm(product, { allowScanAgain: true });
+  }
+  // LARGE confirmation (Vikash requirement): product name + price must be
+  // clearly visible BEFORE anything joins the bill. Used after a QR scan
+  // and after tapping a name-search result on the Bill screen (v1.1).
+  function showProductConfirm(product, opts) {
+    opts = opts || {};
     showModal('<div class="scanned-card">' +
-      '<div class="muted scanned-label">Scanned product</div>' +
+      '<div class="muted scanned-label">' + esc(opts.fromSearch ? 'Product found — check the price' : 'Scanned product') + '</div>' +
       '<div class="scanned-name">' + esc(product.name) + '</div>' +
       '<div class="scanned-price">' + money(product.price) + '</div>' +
       '<div class="muted">Code <span class="chip">' + esc(product.code) + '</span> · Stock ' + product.stock + '</div>' +
       '</div>' +
       '<button id="scanAddBtn" class="btn success big full">Add to Bill</button>' +
-      '<button id="scanAgainBtn" class="btn full">Scan Again</button>' +
+      (opts.allowScanAgain ? '<button id="scanAgainBtn" class="btn full">Scan Again</button>' : '') +
       '<button id="scanCancelBtn" class="btn full">Cancel</button>');
     $('scanCancelBtn').onclick = closeModal;
-    $('scanAgainBtn').onclick = function () { closeModal(); startScanner(); };
+    if (opts.allowScanAgain) $('scanAgainBtn').onclick = function () { closeModal(); startScanner(); };
     $('scanAddBtn').onclick = function () {
       L.cartAdd(cart, product.code);
       lastAdded = product.code;
       $('lastSalePanel').classList.add('hidden');
       closeModal();
+      if (opts.clearSearch) {
+        var si = $('productSearch'); if (si) si.value = '';
+        var sb = $('searchResults'); if (sb) sb.innerHTML = '';
+      }
       renderCart();
       toast(product.name + ' added to bill');
     };
+  }
+  // After a NEW product is saved (v1.1): show its auto code big and offer
+  // the label download right away, so the label is never missed.
+  function showSavedProduct(product) {
+    showModal('<div class="scanned-card">' +
+      '<div class="muted scanned-label">Product saved — stick this label on it</div>' +
+      '<div class="scanned-name">' + esc(product.name) + '</div>' +
+      '<div class="auto-code">' + esc(product.code) + '</div>' +
+      '<div class="muted">' + money(product.price) + ' · Stock ' + product.stock + '</div>' +
+      '</div>' +
+      '<p class="muted small">Scanning this label later will show the name and price big on screen before adding to a bill.</p>' +
+      '<button id="savedLabelBtn" class="btn primary big full">Download Label PDF</button>' +
+      '<button id="savedDoneBtn" class="btn full">Done</button>');
+    $('savedDoneBtn').onclick = closeModal;
+    $('savedLabelBtn').onclick = function () { generateLabelsPDF([product]); };
   }
 
   // ---------- Products ----------
@@ -319,15 +344,24 @@
   }
   function openProductForm(editCode, presetCode) {
     var p = editCode ? L.findProduct(state, editCode) : null;
+    // v1.1: the 4-digit code is AUTO-created. The owner never types or
+    // generates it. New product: a fresh unique code is shown read-only
+    // (or the scanned unknown code, if the cashier scanned a new label).
+    // Edit: the code is fixed for that product and shown read-only.
+    var shownCode = p ? p.code : (presetCode || L.generateUniqueCode(state));
+    var codeLabel = p ? '4-digit QR code (fixed for this product)'
+      : (presetCode ? '4-digit QR code (from the scan)' : '4-digit QR code — auto-created for you');
     showModal('<h2>' + (p ? 'Edit Product' : 'Add Product') + '</h2>' +
-      '<label>4-digit QR code<input id="pfCode" type="text" inputmode="numeric" maxlength="4" value="' + esc(p ? p.code : (presetCode || '')) + '" ' + (p ? 'disabled' : '') + '></label>' +
+      '<label>' + esc(codeLabel) + '</label>' +
+      '<div class="auto-code" id="pfCodeShown">' + esc(shownCode) + '</div>' +
+      (p ? '' : '<p class="muted small">You do not need to type or generate this number. Fill name and price, save, then download the label.</p>') +
       '<label>Product name<input id="pfName" type="text" value="' + esc(p ? p.name : '') + '"></label>' +
       '<label>Price (₹)<input id="pfPrice" type="number" inputmode="decimal" step="0.01" min="0" value="' + (p ? p.price : '') + '"></label>' +
       '<label>Cost price (₹)<input id="pfCost" type="number" inputmode="decimal" step="0.01" min="0" value="' + (p ? p.costPrice : '') + '"></label>' +
       '<label>Stock<input id="pfStock" type="number" inputmode="numeric" step="1" min="0" value="' + (p ? p.stock : 0) + '"></label>' +
       '<label>Minimum stock for alert (optional)<input id="pfMin" type="number" inputmode="numeric" step="1" min="0" value="' + (p && p.minStock != null ? p.minStock : '') + '"></label>' +
       '<p id="pfMsg" class="warn"></p>' +
-      '<button id="pfSave" class="btn primary big full">Save Product</button>' +
+      '<button id="pfSave" class="btn primary big full">' + (p ? 'Save Changes' : 'Save Product') + '</button>' +
       (p ? '<button id="pfDelete" class="btn danger full">Delete Product</button>' : '') +
       '<button id="pfCancel" class="btn full">Cancel</button>');
     $('pfCancel').onclick = closeModal;
@@ -343,14 +377,16 @@
     $('pfSave').onclick = function () {
       try {
         var data = {
-          code: $('pfCode').value, name: $('pfName').value,
+          name: $('pfName').value,
           price: $('pfPrice').value, costPrice: $('pfCost').value,
           stock: $('pfStock').value, minStock: $('pfMin').value
         };
+        var saved = null;
         if (p) L.updateProduct(state, p.code, data);
-        else L.addProduct(state, data);
+        else { data.code = shownCode; saved = L.addProduct(state, data); }
         save(); closeModal(); renderProducts(); renderLabels(); renderHeader();
-        toast('Product saved');
+        if (saved) showSavedProduct(saved);
+        else toast('Product updated');
       } catch (e) { $('pfMsg').textContent = e.message; }
     };
   }
@@ -388,7 +424,11 @@
         doc.setFontSize(8); doc.text(state.settings.shopName || 'Shopkit', x + 4, y + labelH - 3);
       });
       var blob = doc.output('blob');
-      shareOrDownload('shopkit-labels.pdf', blob, 'application/pdf');
+      var fname = products.length === 1
+        ? ('shopkit-label-' + products[0].code + '-' + String(products[0].name).replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 30) + '.pdf')
+        : 'shopkit-labels.pdf';
+      if (!blob || blob.size === 0) throw new Error('PDF file is empty');
+      shareOrDownload(fname, blob, 'application/pdf');
     } catch (e) { toast('Label PDF failed: ' + e.message); }
   }
   function renderLabels() {
@@ -411,14 +451,59 @@
   }
 
   // ---------- Share helpers ----------
+  // v1.1 download fix: inside the Android WebView a plain <a download>
+  // often does nothing (this was the "label will not download" issue).
+  // On the phone we write the file with Capacitor Filesystem, then open
+  // the phone's Save/Share sheet (Save to Downloads, WhatsApp, Print...).
+  // In a desktop browser we fall back to share / anchor download.
+  function blobToBase64(blob) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () {
+        var str = String(r.result || '');
+        var i = str.indexOf(',');
+        resolve(i >= 0 ? str.slice(i + 1) : str);
+      };
+      r.onerror = function () { reject(r.error || new Error('Could not read the file')); };
+      r.readAsDataURL(blob);
+    });
+  }
+  function saveFileNative(filename, blob) {
+    var Cap = window.Capacitor || null;
+    var FS = window.CapacitorFilesystem || (Cap && Cap.Plugins && Cap.Plugins.Filesystem) || null;
+    var sharePlugin = window.CapacitorShare || (Cap && Cap.Plugins && Cap.Plugins.Share) || null;
+    var dir = (window.CapacitorDirectory && window.CapacitorDirectory.DOCUMENTS) || 'DOCUMENTS';
+    var isNative = !!(Cap && typeof Cap.isNativePlatform === 'function' && Cap.isNativePlatform());
+    if (!isNative || !FS) return Promise.resolve(false);
+    return blobToBase64(blob).then(function (b64) {
+      return FS.writeFile({ path: filename, data: b64, directory: dir });
+    }).then(function (written) {
+      var uri = written && written.uri;
+      if (sharePlugin && uri) {
+        return sharePlugin.share({ title: filename, url: uri, dialogTitle: 'Save or share file' }).then(function () {
+          toast(filename + ' — use Save/Share in the phone menu');
+        }).catch(function () {
+          toast(filename + ' saved in the app files. Tap Download again if you still need it.');
+        });
+      }
+      toast('File saved: ' + filename);
+      return null;
+    }).then(function () { return true; });
+  }
   function shareOrDownload(filename, blob, type) {
-    var file = null;
-    try { file = new File([blob], filename, { type: type }); } catch (e) {}
-    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-      navigator.share({ files: [file], title: filename }).catch(function () { downloadBlob(filename, blob); });
-      return;
-    }
-    downloadBlob(filename, blob);
+    saveFileNative(filename, blob).then(function (done) {
+      if (done) return;
+      var file = null;
+      try { file = new File([blob], filename, { type: type }); } catch (e) {}
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: filename }).catch(function () { downloadBlob(filename, blob); });
+        return;
+      }
+      downloadBlob(filename, blob);
+    }).catch(function (e) {
+      toast('Phone save failed: ' + (e && e.message ? e.message : e) + ' — trying download');
+      downloadBlob(filename, blob);
+    });
   }
   function downloadBlob(filename, blob) {
     var url = URL.createObjectURL(blob);
@@ -567,16 +652,20 @@
       if (lastAdded) { L.cartUndoLast(cart, lastAdded); renderCart(); }
     });
     $('productSearch').addEventListener('input', function () {
-      var q = this.value.toLowerCase().trim();
+      var q = this.value;
       var box = $('searchResults');
-      if (!q) { box.innerHTML = ''; return; }
-      var hits = state.products.filter(function (p) { return p.name.toLowerCase().indexOf(q) >= 0 || p.code.indexOf(q) >= 0; }).slice(0, 8);
+      if (!q.trim()) { box.innerHTML = ''; return; }
+      var hits = L.searchProducts(state, q, 8);
       box.innerHTML = hits.length ? hits.map(function (p) {
-        return '<div class="search-hit"><span>' + esc(p.name) + ' <span class="chip">' + esc(p.code) + '</span> · ' + money(p.price) + '</span>' +
-          '<button class="btn small" data-code="' + esc(p.code) + '">Add</button></div>';
-      }).join('') : '<p class="muted">No match. Scan the QR label or add the product (owner).</p>';
+        return '<button type="button" class="search-hit search-hit-btn" data-code="' + esc(p.code) + '">' +
+          '<span>' + esc(p.name) + ' <span class="chip">' + esc(p.code) + '</span> · ' + money(p.price) + '<br><span class="muted small">Stock ' + p.stock + '</span></span>' +
+          '<strong>Add ›</strong></button>';
+      }).join('') : '<p class="muted">No match for “' + esc(q.trim()) + '”. Scan the QR label, or owner: add this product in Products.</p>';
       box.querySelectorAll('button[data-code]').forEach(function (b) {
-        b.addEventListener('click', function () { addByCode(b.getAttribute('data-code')); });
+        b.addEventListener('click', function () {
+          var prod = L.findProduct(state, b.getAttribute('data-code'));
+          if (prod) showProductConfirm(prod, { fromSearch: true, clearSearch: true });
+        });
       });
     });
 

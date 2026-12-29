@@ -64,3 +64,10 @@ pre { white-space:pre-wrap; background:#f4f6f8; padding:10px; border-radius:10px
 .scanned-label { font-size:16px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; }
 .scanned-name { font-size:36px; line-height:1.15; font-weight:900; margin:10px 0 4px; color:#0b3d5c; overflow-wrap:anywhere; }
 .scanned-price { font-size:58px; line-height:1.1; font-weight:900; color:#178a4c; margin:6px 0 10px; }
+
+/* v1.1: auto QR code display, prominent bill search, tappable results */
+.auto-code { font-size:40px; font-weight:900; letter-spacing:.14em; text-align:center; background:#eef6fb; border:2px dashed #0b6fa4; border-radius:14px; padding:14px 10px; margin:6px 0 4px; color:#0b3d5c; }
+.big-search-label { font-size:19px; }
+input.big-search { min-height:64px; font-size:21px; }
+.search-hit-btn { width:100%; text-align:left; font:inherit; cursor:pointer; background:#fbfdff; min-height:60px; }
+.search-hit-btn:active { background:#e8f3fb; }

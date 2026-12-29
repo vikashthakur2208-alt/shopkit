@@ -47,16 +47,17 @@
       <button id="scanBtn" class="btn primary big full">📷 Scan QR Code</button>
 
       <div class="card">
+        <label class="big-search-label">Search product by name
+          <input id="productSearch" class="big-search" type="search" placeholder="Type the product name…">
+        </label>
+        <p class="muted small">Tap a result: its name and price show big on screen, then tap “Add to Bill”.</p>
+        <div id="searchResults"></div>
         <label>Enter 4-digit code manually
           <div class="row">
             <input id="manualCode" type="text" inputmode="numeric" maxlength="4" placeholder="e.g. 0001">
             <button id="manualAddBtn" class="btn">Add</button>
           </div>
         </label>
-        <label>Search product by name
-          <input id="productSearch" type="search" placeholder="Type name...">
-        </label>
-        <div id="searchResults"></div>
       </div>
 
       <div class="card">
@@ -116,7 +117,7 @@
     <!-- LABELS -->
     <section id="view-labels" class="view hidden">
       <h2>QR Labels</h2>
-      <p class="muted">Print or share a PDF with each product QR code, name and price. Stick labels on products.</p>
+      <p class="muted">Download a PDF with each product QR code, name and price, then print/share it from the phone menu. Stick labels on products.</p>
       <button id="allLabelsBtn" class="btn primary big full">Download All Labels PDF</button>
       <div id="labelList"></div>
     </section>
@@ -198,6 +199,7 @@
 <script src="vendor/html5-qrcode.min.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
+<script src="vendor/capacitor-plugins.js"></script>
 <script src="js/logic.js"></script>
 <script src="js/app.js"></script>
 </body>

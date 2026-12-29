@@ -62,4 +62,17 @@ if (!okScanner || !okQr || !okPdf) {
   console.error('Missing one or more vendor libraries - run npm install first.');
   process.exit(1);
 }
+// Bundle the Capacitor Filesystem/Share plugins (no bundler in www/ itself)
+// so label and CSV downloads reliably save/share inside the Android app.
+const { execSync } = require('child_process');
+try {
+  const entry = path.join(root, 'scripts', 'plugins-entry.js');
+  const outfile = path.join(outDir, 'capacitor-plugins.js');
+  execSync('npx esbuild "' + entry + '" --bundle --format=iife --outfile="' + outfile + '"', { stdio: 'inherit', cwd: root });
+  console.log('vendor: capacitor-plugins.js <- scripts/plugins-entry.js (esbuild)');
+} catch (e) {
+  console.error('Failed to bundle capacitor-plugins.js with esbuild - is esbuild installed (npm install)?');
+  process.exit(1);
+}
+
 console.log('Build OK: vendor libraries copied to www/vendor');
