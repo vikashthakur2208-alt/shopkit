@@ -1,0 +1,6 @@
+node_modules/
+shopkit.apk
+android/app/build/
+.gradle/
+local.properties
+www/vendor/

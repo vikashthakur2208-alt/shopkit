@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Shopkit</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- First run: owner PIN setup -->
+<div id="setupView" class="screen hidden">
+  <div class="card setup-card">
+    <h1>Shopkit</h1>
+    <p class="muted">Owner, set a 4 to 6 digit PIN. This PIN protects Reports, adding products, price changes, editing or deleting saved sales, CSV export and PIN change. Cashiers can still bill, take payment and see the credit list.</p>
+    <label>New owner PIN
+      <input id="setupPin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="4-6 digits">
+    </label>
+    <label>Confirm PIN
+      <input id="setupPin2" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="Enter again">
+    </label>
+    <button id="setupBtn" class="btn primary big">Set PIN and Start</button>
+  </div>
+</div>
+
+<div id="appView" class="hidden">
+  <header class="topbar">
+    <div>
+      <div id="shopNameTitle" class="shop-name">Shopkit</div>
+      <div class="muted small">Next bill: #<span id="nextBillNo">1</span></div>
+    </div>
+    <div id="ownerBadge" class="badge">Cashier mode</div>
+  </header>
+
+  <main>
+    <!-- BILL -->
+    <section id="view-bill" class="view">
+      <div id="scannerBox" class="card hidden">
+        <div class="row-between"><strong>Scan product QR</strong>
+          <span><button id="switchCameraBtn" class="btn small">Switch to rear camera</button>
+          <button id="stopScanBtn" class="btn small danger">Stop</button></span></div>
+        <p class="muted small">Front camera is used by default. Use the switch button for the rear camera if needed. After scanning, the product name and price appear big on screen — check them, then tap “Add to Bill”.</p>
+        <div id="reader"></div>
+        <p class="muted small">Point the camera at the product label. If the camera is not allowed, type the 4-digit code below.</p>
+      </div>
+
+      <button id="scanBtn" class="btn primary big full">📷 Scan QR Code</button>
+
+      <div class="card">
+        <label>Enter 4-digit code manually
+          <div class="row">
+            <input id="manualCode" type="text" inputmode="numeric" maxlength="4" placeholder="e.g. 0001">
+            <button id="manualAddBtn" class="btn">Add</button>
+          </div>
+        </label>
+        <label>Search product by name
+          <input id="productSearch" type="search" placeholder="Type name...">
+        </label>
+        <div id="searchResults"></div>
+      </div>
+
+      <div class="card">
+        <div class="row-between"><h2>Current Bill</h2>
+          <button id="undoBtn" class="btn small">↩ Undo last item</button></div>
+        <div id="cartList"><p class="muted">No items yet. Scan a product to start.</p></div>
+        <div class="total-row"><span>Total</span><strong id="cartTotal">₹0.00</strong></div>
+      </div>
+
+      <div class="card">
+        <h2>Payment</h2>
+        <div class="segmented" id="paymentTabs">
+          <button data-pay="cash" class="seg active">Cash</button>
+          <button data-pay="upi" class="seg">UPI</button>
+          <button data-pay="credit" class="seg">Credit</button>
+        </div>
+        <div id="cashPanel">
+          <label>Cash received (₹)
+            <input id="cashReceived" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0">
+          </label>
+          <div class="change-row">Change to give: <strong id="changeDue">₹0.00</strong></div>
+        </div>
+        <div id="upiPanel" class="hidden">
+          <label class="check-row"><input id="upiConfirmed" type="checkbox"> UPI payment received and confirmed</label>
+        </div>
+        <div id="creditPanel" class="hidden">
+          <label>Customer name (required for credit)
+            <input id="customerName" type="text" placeholder="Customer name">
+          </label>
+        </div>
+        <button id="saveBillBtn" class="btn success big full">Save Bill</button>
+      </div>
+
+      <div id="lastSalePanel" class="card hidden">
+        <h3 id="lastSaleTitle">Bill saved</h3>
+        <pre id="lastSaleText"></pre>
+        <div class="row">
+          <button id="whatsappReceiptBtn" class="btn whatsapp">Share receipt on WhatsApp</button>
+          <button id="newBillBtn" class="btn">New Bill</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Credit Khata (credit pending)</h3>
+        <div id="creditListBill"></div>
+      </div>
+    </section>
+
+    <!-- PRODUCTS -->
+    <section id="view-products" class="view hidden">
+      <div class="row-between"><h2>Products</h2>
+        <button id="addProductBtn" class="btn primary">+ Add Product</button></div>
+      <input id="prodSearch" type="search" placeholder="Search name or code...">
+      <div id="productList"></div>
+    </section>
+
+    <!-- LABELS -->
+    <section id="view-labels" class="view hidden">
+      <h2>QR Labels</h2>
+      <p class="muted">Print or share a PDF with each product QR code, name and price. Stick labels on products.</p>
+      <button id="allLabelsBtn" class="btn primary big full">Download All Labels PDF</button>
+      <div id="labelList"></div>
+    </section>
+
+    <!-- REPORTS -->
+    <section id="view-reports" class="view hidden">
+      <div id="reportsLock" class="card">
+        <h2>Owner Reports</h2>
+        <p class="muted">Enter owner PIN to open reports.</p>
+        <label>Owner PIN
+          <input id="reportsPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off">
+        </label>
+        <button id="reportsUnlockBtn" class="btn primary big full">Unlock Reports</button>
+        <p id="reportsLockMsg" class="warn"></p>
+      </div>
+      <div id="reportsContent" class="hidden">
+        <div class="row-between"><h2>Reports</h2>
+          <button id="lockOwnerBtn" class="btn small danger">Lock Owner</button></div>
+        <div class="segmented" id="rangeTabs">
+          <button data-range="today" class="seg active">Today</button>
+          <button data-range="week" class="seg">Week</button>
+          <button data-range="month" class="seg">Month</button>
+        </div>
+        <div id="reportSummary"></div>
+        <div class="card"><h3>Best sellers</h3><div id="bestSellers"></div></div>
+        <div class="card"><h3>Peak hours</h3><div id="peakBars" class="peak-bars"></div></div>
+        <div class="card"><h3>Low stock</h3><div id="lowStockReport"></div></div>
+        <div class="card"><h3>Credit balances</h3><div id="creditListReport"></div></div>
+        <div class="card"><h3>Saved sales</h3><div id="salesList"></div></div>
+        <div class="card">
+          <h3>Share data (CSV backup)</h3>
+          <button id="exportSalesBtn" class="btn full">Export Sales CSV</button>
+          <button id="exportProductsBtn" class="btn full">Export Products CSV</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="view-settings" class="view hidden">
+      <h2>Settings</h2>
+      <div class="card">
+        <label>Shop name
+          <input id="shopNameInput" type="text">
+        </label>
+        <button id="saveShopBtn" class="btn full">Save Shop Name</button>
+        <label class="check-row"><input id="lowStockToggle" type="checkbox"> Low-stock alerts (uses each product minimum)</label>
+      </div>
+      <div class="card">
+        <h3>Owner PIN</h3>
+        <p class="muted small">Owner section: <span id="settingsOwnerState">locked</span></p>
+        <button id="settingsUnlockBtn" class="btn full">Unlock Owner Section</button>
+        <label>Current PIN<input id="currentPin" type="password" inputmode="numeric" maxlength="6"></label>
+        <label>New PIN (4-6 digits)<input id="newPin" type="password" inputmode="numeric" maxlength="6"></label>
+        <button id="changePinBtn" class="btn danger full">Change PIN</button>
+      </div>
+      <div class="card">
+        <h3>About this phone</h3>
+        <p class="muted small">All data stays on this phone (no server, no Drive sync). Products at start: <span id="productCount"></span>. Keep a CSV backup from Reports regularly.</p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button data-view="bill" class="nav-btn active">Bill</button>
+    <button data-view="products" class="nav-btn">Products</button>
+    <button data-view="labels" class="nav-btn">Labels</button>
+    <button data-view="reports" class="nav-btn">Reports</button>
+    <button data-view="settings" class="nav-btn">Settings</button>
+  </nav>
+</div>
+
+<div id="modal" class="modal hidden">
+  <div class="modal-card">
+    <div id="modalBody"></div>
+  </div>
+</div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="vendor/html5-qrcode.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="js/logic.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

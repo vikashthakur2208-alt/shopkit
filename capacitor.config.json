@@ -1,0 +1,6 @@
+{
+  "appId": "com.shopkit.app",
+  "appName": "Shopkit",
+  "webDir": "www",
+  "server": { "androidScheme": "https" }
+}
