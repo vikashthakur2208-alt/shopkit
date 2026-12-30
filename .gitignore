@@ -4,3 +4,8 @@ android/app/build/
 .gradle/
 local.properties
 www/vendor/
+*.keystore
+*.jks
+keystore.properties
+*.aab
+android/

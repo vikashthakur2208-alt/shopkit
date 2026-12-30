@@ -1,4 +1,4 @@
-# Shopkit Version 1.3
+# Shopkit Version 1.3.1
 
 Offline Android app for a small Indian shop: QR billing, cash / UPI / credit
 payments (with optional discount), stock reduction, owner-PIN reports and CSV backup. Everything
@@ -59,18 +59,40 @@ Wrong PIN 5 times locks the owner section for 5 minutes.
 
 ## Build locally (optional)
 
-Requires Node 20, Java 17 and the Android SDK.
+Requires Node 20, Java 21 (Capacitor 8) and the Android SDK.
 
 ```bash
 npm install
 npm run build          # copies vendor libraries into www/vendor
 npm test               # logic tests
 if [ ! -d android ]; then npx cap add android; fi
-node scripts/patch-android.js   # CAMERA permission for QR scan
+node scripts/patch-android.js   # CAMERA only, no INTERNET, no backup, API 36, version 1.3.1
 npx cap sync android
 cd android && ./gradlew assembleDebug
 # APK: android/app/build/outputs/apk/debug/app-debug.apk
 ```
+
+## Google Play build (v1.3.1, in preparation)
+
+- The Play build targets **API 36** (required for new apps), applicationId
+  `com.shopkit.app`, versionCode 5 / versionName 1.3.1, **CAMERA permission
+  only** (no INTERNET), and `allowBackup="false"` — Shopkit stays fully
+  offline with data only on the phone.
+- CI builds a signed release bundle (`.aab`, required by Play) **only when**
+  the signing secrets below are set. The debug APK build still runs either
+  way, and the GitHub Release APKs (v1.0–v1.3) for direct installs are
+  unchanged: https://github.com/vikashthakur2208-alt/shopkit/releases
+- Signing setup (GitHub → Settings → Secrets → Actions):
+  `SHOPKIT_KEYSTORE_BASE64` (upload keystore, base64), `SHOPKIT_KEY_ALIAS`,
+  `SHOPKIT_STORE_PASSWORD`, `SHOPKIT_KEY_PASSWORD`. The workflow decodes
+  them into `android/` at build time. **Never commit the keystore,
+  passwords or `keystore.properties`** (they are git-ignored) and never
+  print them. Keep a private backup of the upload keystore and its
+  passwords — every future Play update is signed with it; losing it means
+  asking Play support to reset the upload key.
+- Play listing package (icon, feature graphic, screenshots, descriptions,
+  data-safety and content-rating answers): `assets/play/listing.md`.
+- Privacy policy page source: `docs/privacy.html` (hosted via GitHub Pages).
 
 ## What's new in v1.2 (30 Dec 2026)
 
