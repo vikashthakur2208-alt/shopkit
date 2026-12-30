@@ -59,7 +59,7 @@ Wrong PIN 5 times locks the owner section for 5 minutes.
 
 ## Build locally (optional)
 
-Requires Node 20, Java 21 (Capacitor 8) and the Android SDK.
+Requires Node 22, Java 21 (Capacitor 8) and the Android SDK.
 
 ```bash
 npm install
